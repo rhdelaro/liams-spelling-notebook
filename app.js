@@ -8,15 +8,33 @@ const store = {
 };
 const defaultBank = () => {
   const b = {};
-  for (const g in DEFAULT_WORDS) b[g] = DEFAULT_WORDS[g].map(([w, d, o, s]) => ({ w, d, o, s, p: '' }));
+  for (const g in DEFAULT_WORDS) b[g] = DEFAULT_WORDS[g].map(([w, d, o, s, p]) => ({ w, d, o, s, p: p || '' }));
   return b;
 };
+// Compare spellings ignoring case and accent marks, so "pinata" matches "pi\u00f1ata".
+const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 let bank = store.get('bank', null) || defaultBank();
 let progress = store.get('progress', {});
-let settings = Object.assign({ pin: '1234', pinChanged: false, mute: false, voice: '' }, store.get('settings', {}));
+let settings = Object.assign({ pin: '1234', pinChanged: false, mute: false, voice: '', wordsVersion: 0 }, store.get('settings', {}));
 const saveBank = () => store.set('bank', bank);
 const saveProgress = () => store.set('progress', progress);
 const saveSettings = () => store.set('settings', settings);
+// When words.js has a newer WORDS_VERSION, add any new built-in words to a bank
+// this device already saved. Existing words and parent edits stay as they are.
+(function mergeBuiltIn() {
+  const ver = window.WORDS_VERSION || 1;
+  if (settings.wordsVersion === ver) return;
+  if (store.get('bank', null)) {
+    const d = defaultBank();
+    for (const g in d) {
+      bank[g] = bank[g] || [];
+      d[g].forEach(it => { if (!bank[g].some(x => norm(x.w) === norm(it.w))) bank[g].push(it); });
+    }
+    saveBank();
+  }
+  settings.wordsVersion = ver;
+  saveSettings();
+})();
 const pkey = (g, w) => g + '|' + w.toLowerCase();
 const grades = () => Object.keys(bank).map(Number).sort((a, b) => a - b);
 
@@ -118,7 +136,7 @@ function prog(it) { const k = pkey(S.grade, it.w); return progress[k] || (progre
 function submit() {
   if (!S || !S.typed) return;
   const it = cur();
-  const ok = S.typed.trim().toLowerCase() === it.w.toLowerCase();
+  const ok = norm(S.typed.trim()) === norm(it.w);
   if (S.phase === 'spell') {
     const p = prog(it);
     if (ok) {
@@ -340,10 +358,10 @@ function importCSV(text) {
   let added = 0, replaced = 0, skipped = 0;
   rows.forEach(r => {
     const g = parseInt(r[0], 10), w = (r[1] || '').trim();
-    if (!g || g < 1 || g > 12 || !/^[a-zA-Z]+$/.test(w)) { skipped++; return; }
+    if (!g || g < 1 || g > 12 || !/^\p{L}+$/u.test(w)) { skipped++; return; }
     const item = { w, d: (r[2] || '').trim(), o: (r[3] || '').trim(), s: (r[4] || '').trim(), p: (r[5] || '').trim() };
     bank[g] = bank[g] || [];
-    const idx = bank[g].findIndex(x => x.w.toLowerCase() === w.toLowerCase());
+    const idx = bank[g].findIndex(x => norm(x.w) === norm(w));
     if (idx >= 0) { bank[g][idx] = item; replaced++; } else { bank[g].push(item); added++; }
   });
   saveBank();
@@ -394,12 +412,12 @@ const actions = {
     const v = id => document.getElementById(id).value.trim();
     const e = document.getElementById('ferr');
     const item = { w: v('f-w'), d: v('f-d'), o: v('f-o'), s: v('f-s'), p: v('f-p') };
-    if (!/^[a-zA-Z]+$/.test(item.w)) { e.textContent = 'The word must use letters only.'; return; }
+    if (!/^\p{L}+$/u.test(item.w)) { e.textContent = 'The word must use letters only.'; return; }
     if (!item.d || !item.o || !item.s) { e.textContent = 'Fill in the definition, origin, and sentence.'; return; }
     if (!new RegExp(reEsc(item.w), 'i').test(item.s)) { e.textContent = 'The sentence must contain the word.'; return; }
     const list = bank[parentGrade];
     const i = b.dataset.i === '' ? -1 : Number(b.dataset.i);
-    const dup = list.findIndex((x, n) => n !== i && x.w.toLowerCase() === item.w.toLowerCase());
+    const dup = list.findIndex((x, n) => n !== i && norm(x.w) === norm(item.w));
     if (dup >= 0) { e.textContent = 'That word is already in this grade.'; return; }
     if (i >= 0) list[i] = item; else list.push(item);
     saveBank(); viewParent('Word saved.');
