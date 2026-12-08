@@ -181,7 +181,7 @@ function viewPractice(speakNow, shake) {
   if (S.info) {
     const btn = S.info.kind === 'sent' ? 'Hear sentence' : 'Hear it again';
     info = `<div class="info">${esc(S.info.shown)}<div class="row"><button data-act="sayinfo">${btn}</button></div></div>`;
-  } else info = `<div class="info empty">Tap Definition, Word origin, or Sentence if you need help. It does not cost a try.</div>`;
+  } else info = `<div class="info empty">Tap Definition, Word origin, or Sentence if you need help. It does not cost a try.${S.i === 0 ? '<br><strong>No sound? Turn off silent mode and turn up the volume.</strong>' : ''}</div>`;
   const reveal = S.phase === 'reveal' ? `<div class="reveal">${esc(it.w)}</div>` : '';
   const lastWord = S.i === S.words.length - 1;
   const bottom = S.phase === 'done'

@@ -1,4 +1,4 @@
-const CACHE = 'lsn-v2';
+const CACHE = 'lsn-v3';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'words.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
