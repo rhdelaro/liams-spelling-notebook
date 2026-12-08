@@ -32,15 +32,49 @@ const canSpeak = 'speechSynthesis' in window;
 let voices = [];
 function loadVoices() { if (canSpeak) voices = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); }
 if (canSpeak) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+let keepUtterance = null; // iOS can drop an utterance that nothing references
+function pickVoice() {
+  return voices.find(x => x.voiceURI === settings.voice)
+    || voices.find(x => /^en[-_]US$/i.test(x.lang) && x.localService)
+    || voices.find(x => /^en[-_]US$/i.test(x.lang))
+    || voices[0];
+}
 function speak(text, slow) {
-  if (!canSpeak) return;
-  speechSynthesis.cancel();
+  if (!canSpeak || !text) return;
+  const synth = speechSynthesis;
   const u = new SpeechSynthesisUtterance(text);
-  const v = voices.find(x => x.voiceURI === settings.voice);
+  const v = pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
   u.rate = slow ? 0.45 : 0.9;
-  speechSynthesis.speak(u);
+  u.volume = 1;
+  keepUtterance = u;
+  u.onend = u.onerror = () => { if (keepUtterance === u) keepUtterance = null; };
+  const busy = synth.speaking || synth.pending;
+  if (busy) synth.cancel();
+  // iOS ignores speak() called in the same tick as cancel().
+  const go = () => { try { synth.resume(); synth.speak(u); } catch {} };
+  if (busy) setTimeout(go, 80); else go();
 }
+
+/* iOS only allows audio after a touch, and the silent switch mutes Web Audio
+   unless an audio element has played. Do both on the first touch. */
+let unlocked = false;
+function unlockAudio() {
+  if (unlocked) return;
+  unlocked = true;
+  try {
+    const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=');
+    a.play().catch(() => {});
+  } catch {}
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch {}
+  if (canSpeak) {
+    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
+  }
+}
+['touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockAudio, { capture: true, passive: true }));
 
 /* ---------- sound effects ---------- */
 let actx;
@@ -48,6 +82,7 @@ function tone(freqs, dur = 0.14) {
   if (settings.mute) return;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
     freqs.forEach((f, i) => {
       const t = actx.currentTime + i * dur;
       const o = actx.createOscillator(), g = actx.createGain();
@@ -196,7 +231,8 @@ function viewSettings() {
       <label>Voice for reading words
         <select id="voice">${opts}</select></label>
       <div class="row" style="margin-top:12px"><button data-act="testvoice">Test voice</button><button data-act="testslow">Test slow</button></div>
-      ${canSpeak ? '' : '<p class="no">This browser cannot read words aloud.</p>'}
+      ${canSpeak ? `<p class="sub">English voices found on this device: ${voices.length}.</p>` : '<p class="no">This browser cannot read words aloud.</p>'}
+      <p class="sub">No sound? Check that the iPad volume is up and the silent switch or Control Center mute is off.</p>
     </div>
     <div class="row"><button class="primary" data-act="home">Done</button></div>
   </div>`;
